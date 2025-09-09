@@ -1,0 +1,332 @@
+# Rifas Mu Away Grátis — Repositório pronto para GitHub
+
+Este documento contém um **site completo pronto para publicar no GitHub Pages**. O projeto é um app React (Vite) simples, com **cadastro/login**, **criação de sorteios** (apenas administrador pode criar/editar/sortear) e imagens com tema *Mu Away*. Tudo front-end; dados são salvos no `localStorage` (demo). Ideal para hospedar no GitHub e testar.
+
+---
+
+## Estrutura do repositório (arquivos e conteúdo)
+
+### `README.md` (este arquivo)
+
+Inclui instruções para rodar localmente e publicar no GitHub Pages.
+
+---
+
+### `index.html`
+```html
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rifas Mu Away Grátis</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+```
+
+---
+
+### `package.json`
+```json
+{
+  "name": "rifas-muaway-gratis",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "vite": "^5.0.0"
+  }
+}
+```
+
+---
+
+### `src/main.jsx`
+```jsx
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import App from './App'
+import './styles.css'
+
+createRoot(document.getElementById('root')).render(<App />)
+```
+
+---
+
+### `src/App.jsx`
+```jsx
+// Rifas Mu Away Grátis — App principal (demo)
+import React, { useEffect, useState } from 'react'
+import './styles.css'
+
+const STORAGE = {
+  USERS: 'rm_users_v1',
+  RAFFLES: 'rm_raffles_v1',
+  SESS: 'rm_sess_v1',
+  ADMIN: 'rm_admin_v1'
+}
+
+function uid(pref='id_'){ return pref + Math.random().toString(36).slice(2,9) }
+function now(){ return new Date().toISOString() }
+
+export default function App(){
+  const [users, setUsers] = useState(()=> JSON.parse(localStorage.getItem(STORAGE.USERS)||'[]'))
+  const [raffles, setRaffles] = useState(()=> JSON.parse(localStorage.getItem(STORAGE.RAFFLES)||'[]'))
+  const [session, setSession] = useState(()=> JSON.parse(localStorage.getItem(STORAGE.SESS)||'null'))
+  const [adminId, setAdminId] = useState(()=> JSON.parse(localStorage.getItem(STORAGE.ADMIN)||'null'))
+  const [view, setView] = useState('home')
+
+  useEffect(()=> localStorage.setItem(STORAGE.USERS, JSON.stringify(users)), [users])
+  useEffect(()=> localStorage.setItem(STORAGE.RAFFLES, JSON.stringify(raffles)), [raffles])
+  useEffect(()=> localStorage.setItem(STORAGE.SESS, JSON.stringify(session)), [session])
+  useEffect(()=> localStorage.setItem(STORAGE.ADMIN, JSON.stringify(adminId)), [adminId])
+
+  function signup({displayName,email,password}){
+    if(!displayName||!email||!password) return {error:'Preencha todos os campos'}
+    if(users.find(u=>u.email===email)) return {error:'Email já cadastrado'}
+    const u = {id:uid('u_'),displayName,email,password,createdAt:now()}
+    setUsers(prev=>[...prev,u])
+    setSession({userId:u.id})
+    if(!adminId) setAdminId(u.id)
+    return {ok:true}
+  }
+
+  function login({email,password}){
+    const u = users.find(x=>x.email===email&&x.password===password)
+    if(!u) return {error:'Credenciais inválidas'}
+    setSession({userId:u.id})
+    return {ok:true}
+  }
+
+  function logout(){ setSession(null) }
+  function currentUser(){ return users.find(u=>session&&u.id===session.userId)||null }
+  function isAdmin(){ const u=currentUser(); return u&&u.id===adminId }
+
+  function createRaffle({title,desc,image,closesAt}){
+    if(!isAdmin()) return {error:'Somente o administrador pode criar rifas'}
+    if(!title) return {error:'Título obrigatório'}
+    const r = {id:uid('r_'),title,desc,image,creatorId:currentUser().id,createdAt:now(),closesAt:closesAt||null,entries:[],drawn:false,winner:null}
+    setRaffles(prev=>[r,...prev])
+    return {ok:true}
+  }
+
+  function joinRaffle(id,name){
+    if(!name) return {error:'Digite um nome para participar'}
+    const i = raffles.findIndex(r=>r.id===id)
+    if(i===-1) return {error:'Rifa não existe'}
+    const r=raffles[i]
+    if(r.drawn) return {error:'Rifa já sorteada'}
+    if(r.closesAt && new Date(r.closesAt) < new Date()) return {error:'Rifa encerrada'}
+    const entry = {id:uid('e_'),name,joinedAt:now(),userId:session?session.userId:null}
+    const updated = {...r, entries:[...r.entries,entry]}
+    const copy=[...raffles]; copy.splice(i,1,updated); setRaffles(copy)
+    return {ok:true}
+  }
+
+  function draw(id){
+    if(!isAdmin()) return {error:'Somente o administrador pode sortear'}
+    const i = raffles.findIndex(r=>r.id===id)
+    if(i===-1) return {error:'Rifa não encontrada'}
+    const r=raffles[i]
+    if(r.drawn) return {error:'Já sorteada'}
+    if(r.entries.length===0) return {error:'Sem participantes'}
+    const wi = Math.floor(Math.random()*r.entries.length)
+    const winner = r.entries[wi]
+    const updated = {...r,drawn:true,winner}
+    const copy=[...raffles]; copy.splice(i,1,updated); setRaffles(copy)
+    return {ok:true,winner}
+  }
+
+  // UI pequeno
+  const user = currentUser()
+  return (
+    <div className="app">
+      <header className="header">
+        <div>
+          <h1>Rifas Mu Away Grátis</h1>
+          <div className="subtitle">Rifas 100% grátis — Apenas o admin cria e sorteia</div>
+        </div>
+        <div>
+          {user? (
+            <div>
+              Olá, <strong>{user.displayName}</strong> {isAdmin()&&'(Admin)'} <button onClick={logout}>Sair</button>
+            </div>
+          ) : (
+            <div>
+              <button onClick={()=>setView('login')}>Entrar</button>
+              <button onClick={()=>setView('signup')}>Criar conta</button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      <main className="container">
+        {view==='home' && (
+          <>
+            <section className="intro">
+              <p>Participe das rifas com tema Mu Away. Imagens temáticas incluídas.</p>
+              {isAdmin() && <button onClick={()=>setView('create')}>Criar rifa</button>}
+            </section>
+
+            <section className="list">
+              {raffles.length===0 && <div>Nenhuma rifa disponível.</div>}
+              <div className="cards">
+                {raffles.map(r=> (
+                  <div key={r.id} className="card">
+                    <div className="imgwrap">
+                      {r.image ? <img src={r.image} alt="prêmio"/> : <div className="noimg">Mu Away</div>}
+                    </div>
+                    <h3>{r.title}</h3>
+                    <p className="small">Criada: {new Date(r.createdAt).toLocaleString()}</p>
+                    <p>{r.desc}</p>
+                    <p className="small">Participantes: {r.entries.length}</p>
+                    {r.drawn ? <div className="winner">Sorteada — {r.winner.name}</div> : (
+                      <JoinBox raffle={r} onJoin={joinRaffle} />
+                    )}
+                    {isAdmin() && !r.drawn && <button onClick={()=>{ const res=draw(r.id); if(res.error) alert(res.error); else alert('Vencedor: '+res.winner.name)}}>Sortear</button>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+
+        {view==='create' && isAdmin() && <CreateForm onCreate={(data)=>{ const res=createRaffle(data); if(res.error) alert(res.error); else { alert('Rifa criada'); setView('home') }}} onCancel={()=>setView('home')} />}
+
+        {view==='login' && <AuthForm type='login' onLogin={(cred)=>{ const res=login(cred); if(res.error) alert(res.error); else setView('home') }} onBack={()=>setView('home')} />}
+
+        {view==='signup' && <AuthForm type='signup' onSignup={(cred)=>{ const res=signup(cred); if(res.error) alert(res.error); else setView('home') }} onBack={()=>setView('home')} />}
+      </main>
+
+      <footer className="footer">Demo — Dados salvos no navegador • Não usar para sorteios oficiais</footer>
+    </div>
+  )
+}
+
+function JoinBox({raffle,onJoin}){
+  const [name,setName]=React.useState('')
+  return (
+    <form onSubmit={(e)=>{ e.preventDefault(); const res=onJoin(raffle.id,name||'Participante'); if(res.error) alert(res.error); else { alert('Inscrito'); setName('') } }} className="joinbox">
+      <input placeholder="Nome" value={name} onChange={e=>setName(e.target.value)} />
+      <button>Participar</button>
+    </form>
+  )
+}
+
+function CreateForm({onCreate,onCancel}){
+  const [title,setTitle]=React.useState('');
+  const [desc,setDesc]=React.useState('');
+  const [image,setImage]=React.useState('/assets/mu-sample.jpg');
+  const [closesAt,setClosesAt]=React.useState('');
+  return (
+    <div className="card small">
+      <h3>Criar rifa</h3>
+      <input placeholder="Título" value={title} onChange={e=>setTitle(e.target.value)} />
+      <textarea placeholder="Descrição" value={desc} onChange={e=>setDesc(e.target.value)} />
+      <input placeholder="URL da imagem" value={image} onChange={e=>setImage(e.target.value)} />
+      <input type="datetime-local" value={closesAt} onChange={e=>setClosesAt(e.target.value)} />
+      <div className="actions">
+        <button onClick={()=>onCreate({title,desc,image,closesAt})}>Criar</button>
+        <button onClick={onCancel}>Cancelar</button>
+      </div>
+    </div>
+  )
+}
+
+function AuthForm({type,onLogin,onSignup,onBack}){
+  const [displayName,setDisplayName]=React.useState('')
+  const [email,setEmail]=React.useState('')
+  const [password,setPassword]=React.useState('')
+  if(type==='login'){
+    return (
+      <div className="card small">
+        <h3>Entrar</h3>
+        <input placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)} />
+        <input type="password" placeholder="Senha" value={password} onChange={e=>setPassword(e.target.value)} />
+        <div className="actions">
+          <button onClick={()=>onLogin({email,password})}>Entrar</button>
+          <button onClick={onBack}>Voltar</button>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="card small">
+      <h3>Criar conta</h3>
+      <input placeholder="Apelido" value={displayName} onChange={e=>setDisplayName(e.target.value)} />
+      <input placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)} />
+      <input type="password" placeholder="Senha" value={password} onChange={e=>setPassword(e.target.value)} />
+      <div className="actions">
+        <button onClick={()=>onSignup({displayName,email,password})}>Criar conta</button>
+        <button onClick={onBack}>Voltar</button>
+      </div>
+    </div>
+  )
+}
+```
+
+---
+
+### `src/styles.css`
+```css
+/* minimal styles — personalize com Tailwind se quiser */
+:root{font-family:Inter,system-ui,Arial}
+body{margin:0;background:#0f172a;color:#e6eef8}
+.app{min-height:100vh;display:flex;flex-direction:column}
+.header{display:flex;justify-content:space-between;align-items:center;padding:16px;background:linear-gradient(90deg,#0b1220,#07102a)}
+.header h1{margin:0;font-size:20px}
+.subtitle{font-size:12px;color:#9fb1d4}
+.container{flex:1;padding:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.card{background:#07102a;padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.04)}
+.imgwrap{height:140px;background:#0b1220;display:flex;align-items:center;justify-content:center;margin-bottom:8px}
+.imgwrap img{max-width:100%;max-height:100%;object-fit:cover}
+.joinbox{display:flex;gap:8px}
+.joinbox input{flex:1}
+.footer{padding:12px;text-align:center;font-size:12px;color:#9fb1d4}
+.small{max-width:480px}
+.actions{display:flex;gap:8px;margin-top:8px}
+.winner{background:#0b3b2e;padding:6px;border-radius:6px;color:#b8f7d0}
+```
+
+---
+
+### `public/assets/mu-sample.jpg`
+- Inclua aqui imagens com tema Mu Away (coloque no diretório `public/assets/`). Você pode usar artes próprias ou imagens livres de direitos. Exemplo: `mu-sample.jpg`, `mu-banner.jpg`.
+
+---
+
+## Observações importantes
+
+- **Administrador:** o primeiro usuário que criar conta no site torna-se administrador (id salvo em `localStorage`). Somente o admin pode criar, editar e sortear rifas.
+- **Segurança:** este projeto é um *demo front-end* para GitHub Pages — não use para rifas oficiais/legais sem um backend seguro. Senhas ficam em `localStorage` sem hash (apenas para demonstração).
+- **Personalização:** troque imagens em `public/assets/`, cores no `styles.css` ou migre para Tailwind conforme preferir.
+
+---
+
+## Como publicar no GitHub Pages (passos rápidos)
+
+1. Crie um repositório no GitHub (ex.: `rifas-muaway-gratis`).
+2. Faça clone localmente e coloque os arquivos acima.
+3. Instale dependências: `npm install`.
+4. Rodar local: `npm run dev`.
+5. Build: `npm run build`. Configure o GitHub Pages para servir a pasta `dist` (ou use `gh-pages` package ou deploy automático com Actions).
+
+Se quiser, eu posso:
+- Gerar o `zip` pronto para você baixar; ou
+- Gerar um `README.md` detalhado com instruções de deploy passo-a-passo; ou
+- Converter o layout para Tailwind e versão production-ready.
+
+Diga qual desses você prefere e eu crio imediatamente.
